@@ -21,7 +21,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route element={<ProtectedRoute />}>
+      {/* <Route element={<ProtectedRoute />}> */}
         <Route element={<AppLayout />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/profile" element={<Profile />} />
@@ -39,7 +39,7 @@ export default function App() {
           <Route path="/reports/daily" element={<DailyReport />} />
           <Route path="/reports/monthly" element={<MonthlyReport />} />
         </Route>
-      </Route>
+      {/* </Route> */}
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
   );

@@ -1,177 +1,193 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { MapPin, Camera } from "lucide-react";
+import { MapPin, Camera, CheckCircle2, LogIn, LogOut, AlertCircle } from "lucide-react";
+
+// Definisikan tipe data untuk attendance
+interface AttendanceRecord {
+    _id: string;
+    userId: string;
+    date: string;
+    checkInTime?: string;
+    checkOutTime?: string;
+    checkInLat?: number;
+    checkInLng?: number;
+    checkOutLat?: number;
+    checkOutLng?: number;
+    notes?: string;
+}
 
 export function CheckInOut() {
-  const [showModal, setShowModal] = useState<"in" | "out" | null>(null);
-  const [lat, setLat] = useState(0);
-  const [lng, setLng] = useState(0);
-  const [notes, setNotes] = useState("");
-  const [error, setError] = useState("");
-  const [photo, setPhoto] = useState<File | null>(null);
-  const qc = useQueryClient();
+    const [showModal, setShowModal] = useState<"in" | "out" | null>(null);
+    const [lat, setLat] = useState(0);
+    const [lng, setLng] = useState(0);
+    const [notes, setNotes] = useState("");
+    const [error, setError] = useState("");
+    const [photo, setPhoto] = useState<File | null>(null);
+    const qc = useQueryClient();
+    const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+    const [loading, setLoading] = useState(false);
 
-  const { data: myAttendance } = useQuery({
-    queryKey: ["my-attendance-today"],
-    queryFn: () => api.get("/attendance/my", { params: { startDate: new Date().toISOString().slice(0, 10), endDate: new Date().toISOString().slice(0, 10) } }).then((r) => r.data.data),
-  });
+    const { data: myAttendance } = useQuery({
+        queryKey: ["my-attendance-today"],
+        queryFn: () =>
+            api
+                .get("/attendance/my", {
+                    params: { startDate: new Date().toISOString().slice(0, 10), endDate: new Date().toISOString().slice(0, 10) },
+                })
+                .then(r => r.data.data as AttendanceRecord[]),
+    });
 
-  const todayAttendance = myAttendance?.[0];
-  const isCheckedIn = !!todayAttendance?.checkInTime;
-  const isCheckedOut = !!todayAttendance?.checkOutTime;
+    // Gunakan default data kosong agar tidak error saat data belum ada
+    const todayAttendance = myAttendance?.[0];
+    const isCheckedIn = !!todayAttendance?.checkInTime;
+    const isCheckedOut = !!todayAttendance?.checkOutTime;
 
-  const getLocation = () => {
-    if (!navigator.geolocation) {
-      setError("Geolocation not supported");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLat(pos.coords.latitude);
-        setLng(pos.coords.longitude);
+    const getLocation = () => {
+        if (!navigator.geolocation) {
+            setError("Geolocation not supported");
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            pos => {
+                setLat(pos.coords.latitude);
+                setLng(pos.coords.longitude);
+                setError("");
+            },
+            () => setError("Failed to get location"),
+        );
+    };
+
+    const openModal = (type: "in" | "out") => {
+        setShowModal(type);
         setError("");
-      },
-      () => setError("Failed to get location"),
-    );
-  };
+        setNotes("");
+        setPhoto(null);
+        getLocation();
+    };
 
-  const openModal = (type: "in" | "out") => {
-    setShowModal(type);
-    setError("");
-    setNotes("");
-    setPhoto(null);
-    getLocation();
-  };
+    const checkIn = useMutation({
+        mutationFn: () => {
+            const formData = new FormData();
+            formData.append("lat", String(lat));
+            formData.append("lng", String(lng));
+            if (notes) formData.append("notes", notes);
+            if (photo) formData.append("photo", photo);
+            return api.post("/attendance/check-in", formData, { headers: { "Content-Type": "multipart/form-data" } });
+        },
+        onSuccess: () => {
+            setShowModal(null);
+            setMessage({ type: "success", text: "Check-in berhasil!" });
+            qc.invalidateQueries({ queryKey: ["my-attendance-today"] });
+            qc.invalidateQueries({ queryKey: ["attendance-today"] });
+        },
+        onError: (err: unknown) => {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Check-in failed";
+            setError(msg);
+            setMessage({ type: "error", text: msg });
+        },
+    });
 
-  const checkIn = useMutation({
-    mutationFn: () => {
-      const formData = new FormData();
-      formData.append("lat", String(lat));
-      formData.append("lng", String(lng));
-      if (notes) formData.append("notes", notes);
-      if (photo) formData.append("photo", photo);
-      return api.post("/attendance/check-in", formData, { headers: { "Content-Type": "multipart/form-data" } });
-    },
-    onSuccess: () => {
-      setShowModal(null);
-      qc.invalidateQueries({ queryKey: ["my-attendance-today"] });
-      qc.invalidateQueries({ queryKey: ["attendance-today"] });
-    },
-    onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Check-in failed";
-      setError(msg);
-    },
-  });
+    const checkOut = useMutation({
+        mutationFn: () => {
+            const formData = new FormData();
+            formData.append("lat", String(lat));
+            formData.append("lng", String(lng));
+            if (notes) formData.append("notes", notes);
+            if (photo) formData.append("photo", photo);
+            return api.post("/attendance/check-out", formData, { headers: { "Content-Type": "multipart/form-data" } });
+        },
+        onSuccess: () => {
+            setShowModal(null);
+            setMessage({ type: "success", text: "Check-out berhasil!" });
+            qc.invalidateQueries({ queryKey: ["my-attendance-today"] });
+        },
+        onError: (err: unknown) => {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Check-out failed";
+            setError(msg);
+            setMessage({ type: "error", text: msg });
+        },
+    });
 
-  const checkOut = useMutation({
-    mutationFn: () => {
-      const formData = new FormData();
-      formData.append("lat", String(lat));
-      formData.append("lng", String(lng));
-      if (notes) formData.append("notes", notes);
-      if (photo) formData.append("photo", photo);
-      return api.post("/attendance/check-out", formData, { headers: { "Content-Type": "multipart/form-data" } });
-    },
-    onSuccess: () => {
-      setShowModal(null);
-      qc.invalidateQueries({ queryKey: ["my-attendance-today"] });
-    },
-    onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Check-out failed";
-      setError(msg);
-    },
-  });
+    // Helper untuk memformat waktu dengan aman
+    const formatTime = (time?: string) => {
+        if (!time) return "-";
+        return new Date(time).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+    };
 
-  return (
-    <>
-      <div className="flex gap-4">
-        <button
-          onClick={() => openModal("in")}
-          disabled={isCheckedIn}
-          className="flex-1 bg-green-600 text-white py-4 rounded-xl font-semibold hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-        >
-          {isCheckedIn ? "Already Checked In" : "Check In"}
-        </button>
-        <button
-          onClick={() => openModal("out")}
-          disabled={!isCheckedIn || isCheckedOut}
-          className="flex-1 bg-red-600 text-white py-4 rounded-xl font-semibold hover:bg-red-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-        >
-          {isCheckedOut ? "Checked Out" : !isCheckedIn ? "Check In First" : "Check Out"}
-        </button>
-      </div>
+    // Handler untuk menangani aksi dengan loading state
+    const handleCheckIn = () => {
+        setLoading(true);
+        checkIn.mutate(undefined, {
+            onSettled: () => setLoading(false),
+        });
+    };
 
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-            <h2 className="text-lg font-bold mb-4">
-              {showModal === "in" ? "Check In" : "Check Out"}
-            </h2>
+    const handleCheckOut = () => {
+        setLoading(true);
+        checkOut.mutate(undefined, {
+            onSettled: () => setLoading(false),
+        });
+    };
 
-            {error && <div className="bg-red-50 text-red-600 text-sm rounded-lg p-3 mb-4">{error}</div>}
+    return (
+        <div className="space-y-3">
+            {message && (
+                <div
+                    className={`px-4 py-3 rounded-xl text-sm flex items-center justify-between border ${
+                        message.type === "success" ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-rose-50 text-rose-800 border-rose-200"
+                    }`}>
+                    <div className="flex items-center gap-2">
+                        {message.type === "success" ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                            <AlertCircle className="w-4 h-4 text-rose-600" />
+                        )}
+                        <span>{message.text}</span>
+                    </div>
+                    <button onClick={() => setMessage(null)} className="text-xs font-semibold text-gray-500 hover:text-gray-800 cursor-pointer">
+                        Tutup
+                    </button>
+                </div>
+            )}
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  <MapPin size={14} className="inline mr-1" />
-                  Location (click to refresh)
-                </label>
-                <button
-                  type="button"
-                  onClick={getLocation}
-                  className="w-full text-left px-4 py-2.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-50"
-                >
-                  {lat && lng ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : "Click to get location..."}
-                </button>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {!isCheckedIn ? (
+                    <button
+                        onClick={handleCheckIn}
+                        disabled={loading}
+                        className="w-full py-4 px-6 rounded-xl font-bold text-white bg-[#00a84e] hover:bg-[#009244] active:scale-[0.99] transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-base tracking-wide">
+                        <LogIn size={20} />
+                        {loading ? "Processing..." : "Check In"}
+                    </button>
+                ) : (
+                    <div className="w-full py-4 px-6 rounded-xl font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 flex items-center justify-center gap-2 text-base">
+                        <CheckCircle2 size={20} className="text-emerald-600" />
+                        Checked In at {formatTime(todayAttendance?.checkInTime)}
+                    </div>
+                )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  <Camera size={14} className="inline mr-1" />
-                  Photo (optional)
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-                  className="w-full text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={2}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm"
-                  placeholder="Add notes..."
-                />
-              </div>
+                {!isCheckedIn ? (
+                    <button
+                        disabled
+                        className="w-full py-4 px-6 rounded-xl font-bold text-gray-400 bg-gray-200/90 cursor-not-allowed flex items-center justify-center gap-2 text-base select-none">
+                        Check In First
+                    </button>
+                ) : isCheckedOut ? (
+                    <div className="w-full py-4 px-6 rounded-xl font-semibold text-gray-600 bg-gray-100 border border-gray-200 flex items-center justify-center gap-2 text-base">
+                        <CheckCircle2 size={20} className="text-gray-500" />
+                        Checked Out at {formatTime(todayAttendance?.checkOutTime)}
+                    </div>
+                ) : (
+                    <button
+                        onClick={handleCheckOut}
+                        disabled={loading}
+                        className="w-full py-4 px-6 rounded-xl font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-[0.99] transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-base tracking-wide">
+                        <LogOut size={20} />
+                        {loading ? "Processing..." : "Check Out"}
+                    </button>
+                )}
             </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => setShowModal(null)}
-                className="flex-1 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => showModal === "in" ? checkIn.mutate() : checkOut.mutate()}
-                disabled={!lat || !lng || checkIn.isPending || checkOut.isPending}
-                className={`flex-1 py-2.5 rounded-lg text-white font-medium transition-colors disabled:opacity-50 ${
-                  showModal === "in" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
-                }`}
-              >
-                {checkIn.isPending || checkOut.isPending ? "Processing..." : showModal === "in" ? "Check In" : "Check Out"}
-              </button>
-            </div>
-          </div>
         </div>
-      )}
-    </>
-  );
+    );
 }
